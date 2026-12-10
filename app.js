@@ -84,6 +84,6 @@ async function showSTL(file){
   };
  }catch(err){
   console.error('PIESAS 3D · Error al abrir STL:',err);
-  host.innerHTML='<div style="height:100%;display:grid;place-items:center;padding:20px;text-align:center;color:#ffb8bd">No se pudo abrir el modelo 3D.<br><small style="color:#9aabc8">Revisá la consola del navegador (F12) para ver el motivo.</small></div>';
+  host.innerHTML='<div style="min-height:100%;display:grid;place-items:center;padding:20px;text-align:center;color:#ffb8bd"><div><b>No se pudo abrir el modelo 3D.</b><br><small style="display:block;margin-top:10px;color:#d5deef;overflow-wrap:anywhere">'+String(err?.message||err).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</small></div></div>';
  }
 }
