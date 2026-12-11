@@ -8,6 +8,13 @@ const db=createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=s=>document.querySelector(s);let allPieces=[];
 $('#enter').onclick=()=>{ $('#welcome').classList.add('hidden');$('#shop').classList.remove('hidden');loadPieces();window.scrollTo(0,0)};
 $('#back').onclick=()=>{$('#shop').classList.add('hidden');$('#welcome').classList.remove('hidden')};
+// Si se abre un enlace compartido directamente, cargar la pieza sin pedir entrar al catálogo.
+const sharedSlug=decodeURIComponent(location.pathname.split('/').filter(Boolean).pop()||'');
+if(sharedSlug && sharedSlug!=='PIESAS-3D' && sharedSlug!=='index.html'){
+ $('#welcome').classList.add('hidden');
+ $('#shop').classList.remove('hidden');
+ loadPieces();
+}
 $('#search').addEventListener('input',renderPieces);$('#close').onclick=()=>{if(viewerCleanup){viewerCleanup();viewerCleanup=null}$('#detail').classList.add('hidden')};
 function money(n){return new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(n||0)}
 async function loadPieces(){const box=$('#pieces');box.innerHTML='<p class="empty">Cargando piezas…</p>';const {data,error}=await db.from('piezas').select('id,nombre,descripcion,precio,logo_path,limitada,stock,slug').eq('publicada',true).order('creado_en',{ascending:false});if(error){box.innerHTML='<p class="empty">No se pudieron cargar las piezas. Revisá la configuración de Supabase.</p>';console.error(error);return}allPieces=data||[];renderPieces();const slug=decodeURIComponent(location.pathname.split('/').filter(Boolean).pop()||'');if(slug&&slug!=='PIESAS-3D'&&slug!=='index.html'){const found=allPieces.find(p=>p.slug===slug);if(found)openPiece(found)}}
