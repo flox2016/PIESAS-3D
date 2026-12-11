@@ -8,19 +8,46 @@ const db=createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=s=>document.querySelector(s);let allPieces=[];
 $('#enter').onclick=()=>{ $('#welcome').classList.add('hidden');$('#shop').classList.remove('hidden');loadPieces();window.scrollTo(0,0)};
 $('#back').onclick=()=>{$('#shop').classList.add('hidden');$('#welcome').classList.remove('hidden')};
-// Si se abre un enlace compartido directamente, cargar la pieza sin pedir entrar al catálogo.
-const sharedSlug=decodeURIComponent(location.pathname.split('/').filter(Boolean).pop()||'');
-if(sharedSlug && sharedSlug!=='PIESAS-3D' && sharedSlug!=='index.html'){
+// Obtiene la ruta de la pieza relativa a la carpeta real de esta app.
+// Así funciona tanto desde el catálogo como al abrir un enlace compartido directamente.
+function getSharedSlug(){
+ const basePath=new URL('./',import.meta.url).pathname;
+ const relativePath=location.pathname.startsWith(basePath)?location.pathname.slice(basePath.length):'';
+ const lastPart=relativePath.split('/').filter(Boolean).pop()||'';
+ try{return decodeURIComponent(lastPart)}catch{return lastPart}
+}
+const sharedSlug=getSharedSlug();
+if(sharedSlug && sharedSlug!=='index.html'){
  $('#welcome').classList.add('hidden');
  $('#shop').classList.remove('hidden');
  loadPieces();
 }
 $('#search').addEventListener('input',renderPieces);$('#close').onclick=()=>{if(viewerCleanup){viewerCleanup();viewerCleanup=null}$('#detail').classList.add('hidden')};
 function money(n){return new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(n||0)}
-async function loadPieces(){const box=$('#pieces');box.innerHTML='<p class="empty">Cargando piezas…</p>';const {data,error}=await db.from('piezas').select('id,nombre,descripcion,precio,logo_path,limitada,stock,slug').eq('publicada',true).order('creado_en',{ascending:false});if(error){box.innerHTML='<p class="empty">No se pudieron cargar las piezas. Revisá la configuración de Supabase.</p>';console.error(error);return}allPieces=data||[];renderPieces();const slug=decodeURIComponent(location.pathname.split('/').filter(Boolean).pop()||'');if(slug&&slug!=='PIESAS-3D'&&slug!=='index.html'){const found=allPieces.find(p=>p.slug===slug);if(found)openPiece(found)}}
+async function loadPieces(){
+ const box=$('#pieces');
+ box.innerHTML='<p class="empty">Cargando piezas…</p>';
+ const {data,error}=await db.from('piezas').select('id,nombre,descripcion,precio,logo_path,limitada,stock,slug').eq('publicada',true).order('creado_en',{ascending:false});
+ if(error){
+  box.innerHTML='<p class="empty">No se pudieron cargar las piezas desde Supabase. Revisá los permisos de lectura de la tabla piezas.</p>';
+  console.error('PIESAS 3D · Error al cargar piezas:',error);
+  return;
+ }
+ allPieces=data||[];
+ renderPieces();
+ const slug=getSharedSlug();
+ if(slug&&slug!=='index.html'){
+  const found=allPieces.find(p=>String(p.slug||'').trim()===slug);
+  if(found)openPiece(found);
+  else{
+   box.innerHTML='<p class="empty">No encontramos esta pieza. Comprobá que esté publicada y que el enlace sea correcto.</p>';
+   console.error('PIESAS 3D · No se encontró la pieza compartida:',slug,'Piezas recibidas:',allPieces.length);
+  }
+ }
+}
 function renderPieces(){const q=$('#search').value.trim().toLocaleLowerCase('es');const list=allPieces.filter(p=>(p.nombre+' '+p.descripcion).toLocaleLowerCase('es').includes(q));const box=$('#pieces');if(!list.length){box.innerHTML='<p class="empty">No Hay Nada por ahora</p>';return}box.innerHTML=list.map(p=>'<article class="piece" data-id="'+p.id+'"><div class="piece-image"></div><div class="piece-info"><h3>'+esc(p.nombre)+'</h3><p>'+esc(p.descripcion.slice(0,105))+'</p><div class="price">'+money(p.precio)+'</div>'+(p.limitada?'<small>Stock: '+p.stock+'</small>':'<small>Disponibilidad ilimitada</small>')+'</div></article>').join('');box.querySelectorAll('.piece').forEach((el,i)=>{const p=list[i];el.onclick=()=>openPiece(p);if(p.logo_path)db.storage.from('piezas-3d').createSignedUrl(p.logo_path,300).then(({data})=>{if(data)el.querySelector('.piece-image').innerHTML='<img src="'+data.signedUrl+'" alt="">'});else el.querySelector('.piece-image').innerHTML='<div style="height:175px;display:grid;place-items:center;font-size:55px">🆕</div>'})}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function openPiece(p){const {data:files}=await db.from('piezas_archivos').select('*').eq('pieza_id',p.id).order('orden');const cfg=await db.from('configuracion').select('*').eq('id',1).maybeSingle();const phone=cfg.data?.whatsapp||'';let chosen=files?.[0];$('#detail-content').innerHTML='<p class="eyebrow">PIEZA 3D</p><h2>'+esc(p.nombre)+'</h2><p>'+esc(p.descripcion)+'</p><div class="viewer" id="viewer"><div style="height:100%;display:grid;place-items:center;color:#9aabc8">Seleccioná un modelo para visualizarlo</div></div><div class="variant" id="variants"></div><h2 class="price">'+money(p.precio)+'</h2><p>'+(p.limitada?'Unidades disponibles: '+p.stock:'Disponibilidad ilimitada')+'</p><div id="buyarea"></div><button class="secondary" id="share">Compartir pieza ↗</button>';const variants=$('#variants');(files||[]).forEach(f=>{const b=document.createElement('button');b.textContent=f.nombre+' · '+f.color;b.onclick=()=>{chosen=f;showSTL(f)};variants.append(b)});if(chosen)showSTL(chosen);const buy=$('#buyarea');if(p.limitada&&p.stock<=0)buy.innerHTML='<p class="notice">Producto sin stock.</p>';else if(!phone)buy.innerHTML='<p class="notice">Perdón, pero no tenemos un teléfono para que preguntes.</p>';else{const msg=(cfg.data?.mensaje_compra||'Hola, quiero comprar {pieza}.').replaceAll('{pieza}',p.nombre);buy.innerHTML='<a class="buy" href="https://wa.me/'+phone.replace(/\D/g,'')+'?text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">Comprar por WhatsApp</a>'}$('#share').onclick=async()=>{const url=location.origin+location.pathname.replace(/\/$/,'')+'/'+p.slug;try{await navigator.clipboard.writeText(url);$('#share').textContent='¡Enlace copiado!'}catch{prompt('Copiá este enlace',url)}};$('#detail').classList.remove('hidden')}
+async function openPiece(p){const {data:files}=await db.from('piezas_archivos').select('*').eq('pieza_id',p.id).order('orden');const cfg=await db.from('configuracion').select('*').eq('id',1).maybeSingle();const phone=cfg.data?.whatsapp||'';let chosen=files?.[0];$('#detail-content').innerHTML='<p class="eyebrow">PIEZA 3D</p><h2>'+esc(p.nombre)+'</h2><p>'+esc(p.descripcion)+'</p><div class="viewer" id="viewer"><div style="height:100%;display:grid;place-items:center;color:#9aabc8">Seleccioná un modelo para visualizarlo</div></div><div class="variant" id="variants"></div><h2 class="price">'+money(p.precio)+'</h2><p>'+(p.limitada?'Unidades disponibles: '+p.stock:'Disponibilidad ilimitada')+'</p><div id="buyarea"></div><button class="secondary" id="share">Compartir pieza ↗</button>';const variants=$('#variants');(files||[]).forEach(f=>{const b=document.createElement('button');b.textContent=f.nombre+' · '+f.color;b.onclick=()=>{chosen=f;showSTL(f)};variants.append(b)});if(chosen)showSTL(chosen);const buy=$('#buyarea');if(p.limitada&&p.stock<=0)buy.innerHTML='<p class="notice">Producto sin stock.</p>';else if(!phone)buy.innerHTML='<p class="notice">Perdón, pero no tenemos un teléfono para que preguntes.</p>';else{const msg=(cfg.data?.mensaje_compra||'Hola, quiero comprar {pieza}.').replaceAll('{pieza}',p.nombre);buy.innerHTML='<a class="buy" href="https://wa.me/'+phone.replace(/\D/g,'')+'?text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">Comprar por WhatsApp</a>'}$('#share').onclick=async()=>{const url=new URL(encodeURIComponent(p.slug),new URL('./',import.meta.url)).href;try{await navigator.clipboard.writeText(url);$('#share').textContent='¡Enlace copiado!'}catch{prompt('Copiá este enlace',url)}};$('#detail').classList.remove('hidden')}
 let viewerCleanup=null;
 async function showSTL(file){
  const host=$('#viewer');
